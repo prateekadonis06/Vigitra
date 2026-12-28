@@ -215,7 +215,7 @@ All JSON endpoints provide a standardized response envelope:
 | `GET` | `/api/queries` | Paginated raw DNS query access with client IPs and scores | `X-Vigitra-Key` |
 | `POST` | `/api/analyze_domain` | Deep multi-model analysis of any input domain | `X-Vigitra-Key` |
 
-*Default development API Key:* `vigitra_dev_key_x9f2` (configurable via `.env`).
+*Default development API Key:* `YOUR_API_KEY` (configurable via `.env`).
 
 ---
 
