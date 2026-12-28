@@ -299,17 +299,6 @@ class ThreatEngine:
             }
 
 
-# DoH/DoT server IPs that should be blocked (DNS evasion attempts)
-DOH_IPS = {
-    "8.8.8.8",
-    "8.8.4.4",  # Google DoH
-    "1.1.1.1",
-    "1.0.0.1",  # Cloudflare DoH
-    "9.9.9.9",
-    "149.112.112.112",  # Quad9
-}
-
-
 def get_engine():
     global _engine
     if "_engine" not in globals():
