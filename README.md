@@ -248,19 +248,20 @@ All JSON endpoints provide a standardized response envelope:
 
 ---
 
-## 🎓 Project Note
+## Authors & Contributors
 
-Developed as a personal learning and portfolio project in autonomous DNS threat detection, machine learning, and SIEM architectures.
+Collaborative project in autonomous DNS threat detection, machine learning, and SIEM architectures.
 
----
+- **Prateek Sharma** ([prateekadonis06](https://github.com/prateekadonis06)) — *Responsible for the machine-learning and data-processing side.*
+- **Aneesh Poniyan** ([Aneesh-Poniyan](https://github.com/Aneesh-Poniyan)) — *Original repository author & collaborator and responsible for the cybersecurity architecture, DNS security and threat-detection side.*
 
-## 📄 License
 
-This project is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for details.
+## License
 
----
+This project is licensed under the **MIT License** - see the [LICENSE](LICENSE) file for details.
 
 <p align="center">
-  <strong>Vigitra</strong> — Developed by <a href="https://github.com/Aneesh-Poniyan">Aneesh Poniyan</a><br>
-  <em>Personal Cybersecurity & Machine Learning Engineering Project</em>
+  <strong>Vigitra</strong> - Developed by <a href="https://github.com/prateekadonis06">Prateek Sharma</a> &amp; <a href="https://github.com/Aneesh-Poniyan">Aneesh Poniyan</a>
+  <br>
+  <em>Collaborative Cybersecurity &amp; Machine Learning Engineering Project</em>
 </p>
