@@ -248,13 +248,15 @@ All JSON endpoints provide a standardized response envelope:
 
 ---
 
-## Authors & Contributors
+## Project Contributors
 
-Collaborative project in autonomous DNS threat detection, machine learning, and SIEM architectures.
+- **Prateek Sharma** ([prateekadonis06](https://github.com/prateekadonis06)) — *Co-Creator | AI & Data Science*  
+  Focused on the AI/ML components of VIGITRA, including data preprocessing, feature extraction, machine-learning model development, threat classification, and intelligent DNS threat detection.
 
-- **Prateek Sharma** ([prateekadonis06](https://github.com/prateekadonis06)) — *Responsible for the machine-learning and data-processing side.*
-- **Aneesh Poniyan** ([Aneesh-Poniyan](https://github.com/Aneesh-Poniyan)) — *Original repository author & collaborator and responsible for the cybersecurity architecture, DNS security and threat-detection side.*
+- **Aneesh Poniyan** ([Aneesh-Poniyan](https://github.com/Aneesh-Poniyan)) — *Co-Creator | Cybersecurity*  
+  Focused on cybersecurity architecture, DNS security mechanisms, threat intelligence integration, malicious domain analysis, DNS filtering, and security monitoring.
 
+**Collaborative Contributions:** System architecture, component integration, testing, documentation, and overall project development.
 
 ## License
 
