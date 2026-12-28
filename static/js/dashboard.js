@@ -23,8 +23,6 @@ let lastTotal = 0;
 let lastCheckTime = Date.now();
 
 // Vigitra API Decoupling Hook
-const API_KEY = document.querySelector('meta[name="api-key"]')?.content || '';
-const apiHeaders = { 'X-Vigitra-Key': API_KEY, 'Content-Type': 'application/json' };
 
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -156,8 +154,10 @@ function initEngineChart() {
 
 // API Key retrieval function to ensure it's fresh
 function getApiHeaders() {
-    const key = document.querySelector('meta[name="api-key"]')?.content || 'vigitra_dev_key_x9f2';
-    return { 'X-Vigitra-Key': key, 'Content-Type': 'application/json' };
+    const key = document.querySelector('meta[name="api-key"]')?.content?.trim() || '';
+    const headers = { 'Content-Type': 'application/json' };
+    if (key) headers['X-Vigitra-Key'] = key;
+    return headers;
 }
 
 
@@ -364,7 +364,7 @@ async function analyzeDomain() {
         
         document.getElementById('resp-gemini').textContent = data.ai_responses.Gemini;
         document.getElementById('resp-gpt').textContent = data.ai_responses.ChatGPT;
-        document.getElementById('resp-claude').textContent = data.ai_responses.Claude;
+        document.getElementById('resp-vigitra').textContent = data.ai_responses.Vigitra;
         
         loading.style.display = 'none';
         results.style.display = 'block';
