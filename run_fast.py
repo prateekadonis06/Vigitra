@@ -1,13 +1,11 @@
 """
-Vigitra Production Launch Script
-Orchestrates the Flask API (via Waitress) and the DNS Proxy Server.
+Vigitra local launcher: Waitress web app + UDP DNS proxy.
 """
 
+import os
+import sys
 import threading
 import time
-import sys
-import subprocess
-import os
 
 if sys.platform == "win32":
     try:
@@ -16,40 +14,43 @@ if sys.platform == "win32":
     except Exception:
         pass
 
+
 def run_api():
+    from waitress import serve
+    from app import app
+
+    host = os.getenv("VIGITRA_HOST", "127.0.0.1")
+    port = int(os.getenv("VIGITRA_PORT", "5000"))
+    threads = int(os.getenv("VIGITRA_WEB_THREADS", "12"))
+
     print("[SYSTEM] Starting Vigitra API Server (Waitress)...")
-    try:
-        from waitress import serve
-        from app import app
-        print(" -> Vigitra Dashboard UI: http://localhost:5000")
-        print(" -> Health check endpoint: http://localhost:5000/api/health")
-        print(" -> API Manifest:          http://localhost:5000/api/manifest")
-        serve(app, host='0.0.0.0', port=5000, threads=12)
-    except ImportError:
-        print("[WARN] Waitress not found. Falling back to Flask dev server.")
-        subprocess.run([sys.executable, "app.py"])
+    print(f" -> Dashboard: http://{host}:{port}")
+    serve(app, host=host, port=port, threads=threads)
+
 
 def run_dns():
-    print("[SYSTEM] Starting Vigitra DNS Proxy Server on UDP port 5054...")
-    try:
-        from dns_server import run_dns_server
-        run_dns_server()
-    except Exception as e:
-        print(f"[DNS] Direct DNS runner failed ({e}), falling back to subprocess...")
-        subprocess.run([sys.executable, "dns_server.py"])
+    print("[SYSTEM] Starting Vigitra DNS Proxy Server...")
+    from dns_server import run_dns_server
+    run_dns_server()
+
 
 if __name__ == "__main__":
+    try:
+        import waitress  # noqa: F401
+    except ImportError:
+        print("[ERROR] Waitress missing. Run: python -m pip install -r requirements.txt")
+        sys.exit(1)
+
     print("=" * 65)
-    print("      VIGITRA CYBERSECURITY PLATFORM — AUTONOMOUS DNS SIEM")
+    print("      VIGITRA DNS SECURITY PROTOTYPE")
     print("=" * 65)
-    
+
     api_thread = threading.Thread(target=run_api, daemon=True)
     dns_thread = threading.Thread(target=run_dns, daemon=True)
-    
     api_thread.start()
-    time.sleep(2)  # Give API time to load models
+    time.sleep(2)
     dns_thread.start()
-    
+
     try:
         while True:
             time.sleep(1)
