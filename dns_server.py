@@ -5,6 +5,9 @@ import threading
 import datetime
 from datetime import timezone
 import sqlite3
+from dotenv import load_dotenv
+
+load_dotenv()
 
 if sys.platform == "win32":
     try:
@@ -21,10 +24,10 @@ except ImportError:
 
 from threat_engine import get_engine
 
-BIND_IP = "0.0.0.0"
-BIND_PORT = 5054  # Change to 53 for production, but needs admin rights on Windows
-UPSTREAM_PORT = 53
-SINKHOLE_IP = "0.0.0.0"
+BIND_IP = os.getenv("VIGITRA_DNS_BIND_IP", "127.0.0.1")
+BIND_PORT = int(os.getenv("VIGITRA_DNS_PORT", "5054"))
+UPSTREAM_PORT = int(os.getenv("VIGITRA_UPSTREAM_DNS_PORT", "53"))
+SINKHOLE_IP = os.getenv("VIGITRA_SINKHOLE_IP", "0.0.0.0")
 DB_FILE = "dns_filter.db"
 
 def get_upstream_dns_servers():
@@ -143,11 +146,10 @@ def resolve_upstream(request: DNSRecord) -> DNSRecord:
     """Forward the query to upstream DNS and return the response."""
     for upstream in UPSTREAM_SERVERS:
         try:
-            upstream_socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            upstream_socket.settimeout(1.5)
-            upstream_socket.sendto(request.pack(), (upstream, UPSTREAM_PORT))
-            data, _ = upstream_socket.recvfrom(4096)
-            upstream_socket.close()
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as upstream_socket:
+                upstream_socket.settimeout(1.5)
+                upstream_socket.sendto(request.pack(), (upstream, UPSTREAM_PORT))
+                data, _ = upstream_socket.recvfrom(4096)
             return DNSRecord.parse(data)
         except Exception:
             continue
@@ -177,15 +179,6 @@ def handle_udp_query(data, addr, sock):
 
         if request.q.qtype in [QTYPE.A, QTYPE.AAAA, QTYPE.CNAME]:
             result = check_domain_cached(domain, client_ip)
-
-            from threat_engine import DOH_IPS
-
-            if client_ip in DOH_IPS:
-                result = dict(result)  # copy to avoid mutating cached object
-                result["blocked"] = True
-                result["score"] = 100.0
-                result["threat_type"] = "DOH_BYPASS"
-                result["reason"] = "DoH/DoT Evasion Filtering"
 
             threading.Thread(
                 target=persist_query, args=(domain, client_ip, result), daemon=True
