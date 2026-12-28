@@ -758,7 +758,7 @@ def analyze_domain():
         f"- Brand Impersonation: {lookalike or 'None'}\n"
         f"- In Known Blocklist: {in_blocklist}\n"
         f"- Detection Reason: {reason}\n"
-        f"- LIVE INTERNET DATA: {live_content_info}\n\n"
+        f"- Additional context: {live_content_info}\n\n"
         f"Give a concise 2-3 sentence threat assessment with risk level [{risk}]."
     )
 
@@ -866,14 +866,13 @@ def api_manifest():
             "version": "1.0.0",
             "api_version": "1",
             "capabilities": [
-                "dga_detection",
-                "tunnel_detection",
-                "lookalike_detection",
-                "behavioral_detection",
-                "multi_agent_ai",
-                "live_threat_feeds",
-                "dns_shadowing_detection",
-                "fast_flux_detection",
+                "dga_domain_classification",
+                "domain_lexical_anomaly_scoring",
+                "lookalike_heuristics",
+                "keyword_and_tld_heuristics",
+                "local_threat_intelligence",
+                "dns_proxy_filtering",
+                "optional_gemini_and_openai_explanations",
             ],
             "endpoints": {
                 "health": "/api/health",
