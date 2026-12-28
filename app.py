@@ -12,6 +12,9 @@ from dotenv import load_dotenv
 # Load environment variables securely from .env
 load_dotenv()
 
+API_KEY = os.getenv("VIGITRA_API_KEY", "").strip()
+DEMO_MODE = os.getenv("VIGITRA_DEMO_MODE", "false").strip().lower() in {"1", "true", "yes", "on"}
+
 from threat_engine import get_engine
 from feed_updater import feed_updater_daemon
 from flask_cors import CORS
@@ -52,7 +55,7 @@ def api_response(data=None, error=None, status=200):
 
 @app.context_processor
 def inject_api_key():
-    return dict(api_key=os.getenv("VIGITRA_API_KEY", "vigitra_dev_key_x9f2"))
+    return dict(api_key=API_KEY)
 
 
 @app.before_request
@@ -63,9 +66,13 @@ def require_api_key():
         return
 
     if request.path.startswith("/api/"):
+        if not API_KEY:
+            return api_response(
+                error="API authentication is not configured. Set VIGITRA_API_KEY in .env.",
+                status=503,
+            )
         key = request.headers.get("X-Vigitra-Key")
-        valid_key = os.getenv("VIGITRA_API_KEY", "vigitra_dev_key_x9f2")
-        if not key or key != valid_key:
+        if not key or key != API_KEY:
             return api_response(
                 error="Unauthorized: missing or invalid X-Vigitra-Key", status=401
             )
@@ -323,7 +330,11 @@ def live_query_simulator():
         _time.sleep(rng.uniform(3, 8))
 
 
-threading.Thread(target=live_query_simulator, daemon=True).start()
+if DEMO_MODE:
+    threading.Thread(target=live_query_simulator, daemon=True).start()
+    print("[Demo] Synthetic DNS traffic enabled; events are not live network observations.")
+else:
+    print("[Demo] Synthetic DNS traffic disabled. Set VIGITRA_DEMO_MODE=true to enable demo events.")
 
 
 gemini_model = None
@@ -696,47 +707,26 @@ def api_timeline():
 
 @app.route("/api/analyze_domain", methods=["POST"])
 def analyze_domain():
-    data = request.json
-    raw = (data.get("domain") or "").strip().lower()
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return api_response(error="Expected a JSON object containing a domain field.", status=400)
+    raw = str(data.get("domain") or "").strip().lower().rstrip(".")
     if not raw:
         return api_response(error="No domain provided", status=400)
 
-    import urllib.request
-    from urllib.error import URLError, HTTPError
     import re
-
-    live_content_info = "Unable to fetch live site data."
-    page_title = "Unknown"
-    is_live = False
-
-    try:
-        req = urllib.request.Request(
-            f"http://{raw}", headers={"User-Agent": "Mozilla/5.0"}
+    labels = raw.split(".")
+    if len(raw) > 253 or len(labels) < 2 or any(
+        not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+        for label in labels
+    ):
+        return api_response(
+            error="Provide a valid hostname only (without a scheme, path, or port).",
+            status=400,
         )
-        with urllib.request.urlopen(req, timeout=3) as response:
-            html = response.read().decode("utf-8", errors="ignore")
-            status = response.getcode()
-            is_live = True
 
-            title_match = re.search(r"<title>(.*?)</title>", html, re.IGNORECASE)
-            if title_match:
-                page_title = title_match.group(1).strip()
-
-            phish_keywords = []
-            if "password" in html.lower():
-                phish_keywords.append("password_field")
-            if "login" in html.lower():
-                phish_keywords.append("login_form")
-
-            live_content_info = f"Site is LIVE (HTTP {status}). Title: '{page_title}'. "
-            if phish_keywords:
-                live_content_info += (
-                    f"Suspicious forms found: {', '.join(phish_keywords)}."
-                )
-            else:
-                live_content_info += "No login/password forms detected directly."
-    except Exception as e:
-        live_content_info = f"Site is Unreachable or Offline. ({str(e)[:50]})"
+    # Do not fetch a caller-supplied URL: domain analysis must not become an SSRF primitive.
+    live_content_info = "Live page fetching is disabled; this analysis uses domain features and local threat intelligence only."
 
     result = engine.analyze(raw, client_ip="analyst")
 
@@ -830,7 +820,7 @@ def analyze_domain():
         )
 
     base64_flag = "Base64" in reason
-    ai_responses["Claude"] = (
+    ai_responses["Vigitra"] = (
         f"[{risk}] Comprehensive Vigitra analysis: {reason}. "
         f"The weighted threat score of {score}/100 was computed from "
         f"DGA={contributions.get('dga_probability', 0):.1f}pts, "
@@ -900,4 +890,7 @@ def api_manifest():
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000, debug=True)
+    host = os.getenv("VIGITRA_HOST", "127.0.0.1")
+    port = int(os.getenv("VIGITRA_PORT", "5000"))
+    debug = os.getenv("VIGITRA_DEBUG", "false").strip().lower() in {"1", "true", "yes", "on"}
+    app.run(host=host, port=port, debug=debug)
