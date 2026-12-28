@@ -403,12 +403,12 @@ h1, h2, h3, h4, h5, h6 { font-family: var(--font-display); }
 }
 .ai-agent-card.gemini { border-top-color: var(--accent-cyan); }
 .ai-agent-card.gpt { border-top-color: var(--amber); }
-.ai-agent-card.claude { border-top-color: var(--purple); }
+.ai-agent-card.rule-based { border-top-color: var(--purple); }
 
 .agent-name { font-size: 14px; font-weight: 700; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--glass-border); font-family: var(--font-head); }
 .ai-agent-card.gemini .agent-name { color: var(--accent-cyan); }
 .ai-agent-card.gpt .agent-name { color: var(--amber); }
-.ai-agent-card.claude .agent-name { color: #a78bfa; }
+.ai-agent-card.rule-based .agent-name { color: #a78bfa; }
 
 .agent-response { font-size: 13px; line-height: 1.8; color: #cbd5e1; }
 
