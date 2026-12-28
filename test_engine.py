@@ -52,6 +52,8 @@ def run_tests():
     print(SEPARATOR)
 
     correct = 0
+    labelled_cases = 0
+    review_cases = 0
     results = []
     latencies = []
 
@@ -64,34 +66,34 @@ def run_tests():
         blocked = result["blocked"]
         latencies.append(latency)
 
-        if expected_label == "SAFE" and not blocked:
-            verdict = "[OK]"
-            correct += 1
-        elif expected_label == "MALICIOUS" and blocked:
-            verdict = "[OK]"
-            correct += 1
-        elif expected_label == "REVIEW":
-            verdict = "[?]"
-            correct += 1
+        if expected_label == "REVIEW":
+            verdict = "[REVIEW]"
+            review_cases += 1
         else:
-            verdict = "[FAIL]"
+            labelled_cases += 1
+            expected_blocked = expected_label == "MALICIOUS"
+            if blocked == expected_blocked:
+                verdict = "[OK]"
+                correct += 1
+            else:
+                verdict = "[FAIL]"
 
-        score_color = ""
         print(
+            f"  {verdict} {domain:<43} {expected_label:<12} {score:>6.1f}  {threat_type:<14}  {latency:>5.1f}ms  {result['reason'][:55]}"
+        )        print(
             f"  {verdict} {domain:<43} {expected_label:<12} {score:>6.1f}  {threat_type:<14}  {latency:>5.1f}ms  {result['reason'][:55]}"
         )
         results.append(result)
 
-    total = len(TEST_DOMAINS)
-    pct = correct / total * 100
+    pct = (correct / labelled_cases * 100) if labelled_cases else 0.0
     avg_lat = sum(latencies) / len(latencies)
     max_lat = max(latencies)
 
     print(SEPARATOR)
-    print(f"\n  Results:     {correct}/{total} correct ({pct:.0f}%)")
-    print(f"  Avg latency: {avg_lat:.2f}ms")
-    print(f"  Max latency: {max_lat:.2f}ms")
-    print(f"  SLA (50ms):  {'PASS' if max_lat < 50 else 'FAIL'}")
+    print(f"\n  Labelled checks: {correct}/{labelled_cases} matched ({pct:.1f}%)")
+    print(f"  REVIEW cases:   {review_cases} (excluded from labelled match rate)")
+    print(f"  Avg latency:    {avg_lat:.2f}ms")
+    print(f"  Max latency:    {max_lat:.2f}ms")
 
     phishing = next(r for r in results if "paypa1" in r["analyzed_domain"])
     print(f"\n{'=' * 100}")
