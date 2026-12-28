@@ -26,3 +26,11 @@ scratch_*/
 # OS Generated Files
 .DS_Store
 Thumbs.db
+
+
+# Local runtime data (do not commit DNS query logs or feed databases)
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
