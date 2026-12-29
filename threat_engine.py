@@ -11,15 +11,14 @@ import hashlib
 from collections import defaultdict
 from functools import lru_cache
 from features import extract_features, BRANDS, PHISH_KEYWORDS, HIGH_RISK_TLDS
+from features_v2 import (
+    extract_features as extract_features_v2,
+    FEATURE_NAMES as FEATURE_NAMES_V2,
+    FEATURE_SCHEMA_VERSION as FEATURE_SCHEMA_VERSION_V2,
+)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-MODEL_FEATURE_NAMES = [
-    "length", "num_subdomains", "vowel_ratio", "consonant_ratio", "digit_ratio",
-    "special_char_count", "entropy", "ngram_randomness", "repeated_char_score",
-    "tld_risk", "suspicious_keyword_score", "lookalike_score",
-    "max_consecutive_consonants", "unique_char_ratio", "hex_char_ratio",
-    "jaro_winkler_score", "char_continuity_score",
-]
+MODEL_FEATURE_NAMES = FEATURE_NAMES_V2
 
 def _sha256_file(path: str) -> str:
     digest = hashlib.sha256()
@@ -71,6 +70,9 @@ class ThreatEngine:
         self.iso_anomaly_threshold = 0.10
         self.iso_score_scale = 1.0
         self.calibrated_models = False
+        # Existing model files without metadata use the legacy extractor.
+        # Newly promoted schema-v2 models switch to the v2 extractor below.
+        self.feature_extractor = extract_features
         self._load_model_metadata()
 
         self.upstream_cache = {}  # For future threat intelligence
@@ -89,16 +91,18 @@ class ThreatEngine:
         with open(metadata_path, "r", encoding="utf-8") as file:
             metadata = json.load(file)
 
-        expected_features = len(extract_features("example.com"))
+        expected_features = len(extract_features_v2("example.com"))
         if (
-            metadata.get("feature_count") != expected_features
+            metadata.get("feature_schema_version") != FEATURE_SCHEMA_VERSION_V2
+            or metadata.get("feature_count") != expected_features
             or metadata.get("feature_names") != MODEL_FEATURE_NAMES
             or expected_features != len(MODEL_FEATURE_NAMES)
         ):
             raise RuntimeError(
-                "Model metadata feature schema/order does not match features.py. "
-                "Retrain the models before starting Vigitra."
+                "Model metadata feature schema/version does not match features_v2.py. "
+                "Retrain and promote the calibrated models before starting Vigitra."
             )
+        self.feature_extractor = extract_features_v2
 
         expected_hashes = {
             "rf_model_sha256": self.dga_model_path,
@@ -237,7 +241,7 @@ class ThreatEngine:
                     },
                 }
 
-            features = extract_features(domain)
+            features = self.feature_extractor(domain)
             f = np.array([features])
 
             probabilities = self.dga_model.predict_proba(f)[0]
