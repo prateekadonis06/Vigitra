@@ -281,6 +281,8 @@ class ThreatEngine:
                 + features[9] * 10  # tld_risk
                 + features[15] * 5  # jaro_winkler
             )
+            if features[11] > 0.5:
+                score += 15
             if dga_prob > max(0.70, self.dga_threshold + 0.15):
                 score += 15
             elif dga_detected:
