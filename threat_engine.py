@@ -6,11 +6,21 @@ import joblib
 import os
 import socket
 import time
+import json
+import hashlib
 from collections import defaultdict
 from functools import lru_cache
 from features import extract_features, BRANDS, PHISH_KEYWORDS, HIGH_RISK_TLDS
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+def _sha256_file(path: str) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as file:
+        for chunk in iter(lambda: file.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
 
 # DNS Shadowing detector
 subdomain_tracker = defaultdict(set)
@@ -44,17 +54,61 @@ def check_fast_flux(domain: str) -> bool:
 
 class ThreatEngine:
     def __init__(self):
-        self.dga_model = joblib.load(
-            os.path.join(BASE_DIR, "models", "dga_rf_model.pkl")
-        )
-        self.tunnel_model = joblib.load(
-            os.path.join(BASE_DIR, "models", "tunneling_iso_model.pkl")
-        )
+        self.dga_model_path = os.path.join(BASE_DIR, "models", "dga_rf_model.pkl")
+        self.tunnel_model_path = os.path.join(BASE_DIR, "models", "tunneling_iso_model.pkl")
+        self.dga_model = joblib.load(self.dga_model_path)
+        self.tunnel_model = joblib.load(self.tunnel_model_path)
+
+        # Backward-compatible defaults for older model files.
+        self.dga_threshold = 0.55
+        self.iso_anomaly_threshold = 0.10
+        self.iso_score_scale = 1.0
+        self.calibrated_models = False
+        self._load_model_metadata()
+
         self.upstream_cache = {}  # For future threat intelligence
         self.static_blocklist = set()
         self.whitelist = set()
         self.refresh_blocklist()
         print("[ThreatEngine] Models loaded successfully")
+
+    def _load_model_metadata(self):
+        """Load calibrated thresholds and reject mismatched model/metadata pairs."""
+        metadata_path = os.path.join(BASE_DIR, "models", "model_metadata.json")
+        if not os.path.exists(metadata_path):
+            print("[ThreatEngine] No calibration metadata found; using legacy thresholds.")
+            return
+
+        with open(metadata_path, "r", encoding="utf-8") as file:
+            metadata = json.load(file)
+
+        expected_features = len(extract_features("example.com"))
+        if metadata.get("feature_count") != expected_features:
+            raise RuntimeError(
+                "Model metadata feature count does not match features.py. "
+                "Retrain the models before starting Vigitra."
+            )
+
+        expected_hashes = {
+            "rf_model_sha256": self.dga_model_path,
+            "iso_model_sha256": self.tunnel_model_path,
+        }
+        for key, path in expected_hashes.items():
+            if metadata.get(key) != _sha256_file(path):
+                raise RuntimeError(
+                    f"{os.path.basename(path)} does not match model_metadata.json. "
+                    "The model files may have been partially replaced or retrained "
+                    "with an older script. Run retrain_models.py --promote again."
+                )
+
+        self.dga_threshold = float(metadata["rf_threshold"])
+        self.iso_anomaly_threshold = float(metadata["iso_anomaly_threshold"])
+        self.iso_score_scale = max(float(metadata["iso_score_scale"]), 1e-6)
+        self.calibrated_models = True
+        print(
+            "[ThreatEngine] Loaded calibrated thresholds "
+            f"(RF={self.dga_threshold:.4f}, anomaly={self.iso_anomaly_threshold:.4f})."
+        )
 
     def refresh_blocklist(self):
         """Loads static blocklisted domains and whitelist into O(1) in-memory lookup sets."""
@@ -175,9 +229,25 @@ class ThreatEngine:
             features = extract_features(domain)
             f = np.array([features])
 
-            dga_prob = float(self.dga_model.predict_proba(f)[0][1])
+            probabilities = self.dga_model.predict_proba(f)[0]
+            positive_index = list(self.dga_model.classes_).index(1)
+            dga_prob = float(probabilities[positive_index])
             tunnel_raw = float(self.tunnel_model.decision_function(f)[0])
-            tunnel_prob = max(0, min(1, (-tunnel_raw + 0.5)))
+
+            if self.calibrated_models:
+                # Calibration maps a held-out benign false-positive target to a
+                # stable threshold. Higher negated scores mean more anomalous.
+                anomaly_score = -tunnel_raw
+                tunnel_prob = max(
+                    0.0,
+                    min(1.0, (anomaly_score - self.iso_anomaly_threshold) / self.iso_score_scale),
+                )
+                tunnel_detected = anomaly_score >= self.iso_anomaly_threshold
+            else:
+                tunnel_prob = max(0, min(1, (-tunnel_raw + 0.5)))
+                tunnel_detected = tunnel_prob > 0.6
+
+            dga_detected = dga_prob >= self.dga_threshold
 
             # weighted threat score
             score = (
@@ -188,9 +258,9 @@ class ThreatEngine:
                 + features[9] * 10  # tld_risk
                 + features[15] * 5  # jaro_winkler
             )
-            if dga_prob > 0.70:
+            if dga_prob > max(0.70, self.dga_threshold + 0.15):
                 score += 15
-            elif dga_prob > 0.55:
+            elif dga_detected:
                 score += 10
 
             # keyword boost
@@ -224,9 +294,9 @@ class ThreatEngine:
                 threat_type = threat_override
             elif score < 30:
                 threat_type = "CLEAN"
-            elif dga_prob > 0.55:
+            elif dga_detected:
                 threat_type = "DGA"
-            elif tunnel_prob > 0.6:
+            elif tunnel_detected:
                 threat_type = "TUNNELING"
             elif min_lev <= 2 or features[11] > 0.5:
                 threat_type = "PHISHING"
@@ -239,8 +309,10 @@ class ThreatEngine:
                 reasons.append("DNS Shadowing detected")
             if threat_override == "FAST_FLUX":
                 reasons.append("Fast Flux botnet infrastructure detected")
-            if dga_prob > 0.55:
-                reasons.append(f"DGA probability {dga_prob:.0%}")
+            if dga_detected:
+                reasons.append(f"DGA probability {dga_prob:.0%} (calibrated threshold {self.dga_threshold:.0%})")
+            if tunnel_detected and self.calibrated_models:
+                reasons.append("Domain anomaly exceeded the calibrated benign baseline")
             if features[6] > 0.75:
                 reasons.append(f"High entropy ({features[6] * 4:.1f})")
             if features[11] > 0.5:
