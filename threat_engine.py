@@ -8,6 +8,7 @@ import socket
 import time
 import json
 import hashlib
+import sklearn
 from collections import defaultdict
 from functools import lru_cache
 from features import extract_features, BRANDS, PHISH_KEYWORDS, HIGH_RISK_TLDS
@@ -103,6 +104,13 @@ class ThreatEngine:
                 "Retrain and promote the calibrated models before starting Vigitra."
             )
         self.feature_extractor = extract_features_v2
+        trained_sklearn = metadata.get("scikit_learn_version")
+        if trained_sklearn != sklearn.__version__:
+            raise RuntimeError(
+                f"Model was trained with scikit-learn {trained_sklearn}, but runtime "
+                f"has {sklearn.__version__}. Install the pinned project requirements "
+                "or retrain the candidate models in this environment."
+            )
 
         expected_hashes = {
             "rf_model_sha256": self.dga_model_path,
@@ -301,6 +309,12 @@ class ThreatEngine:
             if check_fast_flux(domain):
                 score += 25
                 threat_override = "FAST_FLUX"
+
+            # In calibrated mode, the two thresholds define the deployed
+            # OR decision. Promote either calibrated model alert into the
+            # existing block-score range; holdout FPR evaluates this exact OR.
+            if self.calibrated_models and (dga_detected or tunnel_detected):
+                score = max(score, 60)
 
             score = min(int(score), 100)
 
