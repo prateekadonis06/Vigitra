@@ -13,6 +13,13 @@ from functools import lru_cache
 from features import extract_features, BRANDS, PHISH_KEYWORDS, HIGH_RISK_TLDS
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+MODEL_FEATURE_NAMES = [
+    "length", "num_subdomains", "vowel_ratio", "consonant_ratio", "digit_ratio",
+    "special_char_count", "entropy", "ngram_randomness", "repeated_char_score",
+    "tld_risk", "suspicious_keyword_score", "lookalike_score",
+    "max_consecutive_consonants", "unique_char_ratio", "hex_char_ratio",
+    "jaro_winkler_score", "char_continuity_score",
+]
 
 def _sha256_file(path: str) -> str:
     digest = hashlib.sha256()
@@ -83,9 +90,13 @@ class ThreatEngine:
             metadata = json.load(file)
 
         expected_features = len(extract_features("example.com"))
-        if metadata.get("feature_count") != expected_features:
+        if (
+            metadata.get("feature_count") != expected_features
+            or metadata.get("feature_names") != MODEL_FEATURE_NAMES
+            or expected_features != len(MODEL_FEATURE_NAMES)
+        ):
             raise RuntimeError(
-                "Model metadata feature count does not match features.py. "
+                "Model metadata feature schema/order does not match features.py. "
                 "Retrain the models before starting Vigitra."
             )
 
