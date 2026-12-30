@@ -96,20 +96,34 @@ Synthetic dashboard events are disabled by default. To enable sample events for 
 
 ## Model training and evaluation
 
-Run:
+For the calibrated, leakage-aware workflow, use the existing local `dns_filter.db` containing a `training_domains` table:
 
-    python train_models.py
+    python retrain_models.py
 
-The training script downloads public threat/domain sources, creates additional synthetic patterns, extracts features, and trains both models. Source contents can change between runs; save data snapshots and logs for reproducible experiments.
+This creates candidate models under `models/candidates/` and writes an evaluation report. It does **not** replace the active model files by default.
 
-The Random Forest report uses a random held-out split of the assembled dataset. Because the data combines external feeds and generated examples, it is not an independent, source-separated evaluation. The Isolation Forest is fitted only on benign samples from the training split; the repository does not currently include an independent labelled DNS tunnelling benchmark.
+The workflow:
+- Normalizes and deduplicates hostnames; domains with conflicting labels are excluded.
+- Keeps registrable-domain groups together across training, calibration, and test splits to reduce sibling-domain leakage. Grouping uses a documented approximate suffix list, not the full Public Suffix List.
+- Uses synthetic/generated examples only in training. Calibration and final test metrics use non-synthetic sources.
+- Trains the existing Random Forest and Isolation Forest models with the versioned 17-feature schema in `features_v2.py`.
+- Calibrates each model's threshold against held-out benign domains and evaluates the combined runtime blocking decision.
+- Saves model hashes, feature schema, library version, thresholds, split details, and metrics alongside the candidates.
 
-Run the curated smoke test:
+Review `models/candidates/evaluation_report.json` and `models/candidates/model_metadata_candidate.json`. The combined model is only eligible for promotion when its real-source group-held-out false-positive rate passes the configured gate. To request promotion:
 
+    python retrain_models.py --target-fpr 0.01 --promote
+
+If the gate fails, active model files are left unchanged. When calibrated metadata is active, the legacy `train_models.py` and `enhance_and_retrain.py` paths refuse to overwrite model artifacts without updating their metadata.
+
+Run the code-level tests and curated regression checks:
+
+    python -m unittest discover -s tests -v
     python test_engine.py
 
 The 22-domain hand-picked smoke test is for regression checking, not a representative model-accuracy benchmark. Its REVIEW case is excluded from the labelled match rate.
 
+**Important scope note:** the Isolation Forest still analyzes lexical domain features. It does not inspect DNS packet payloads or query sequences. Reliable DNS-tunnelling detection needs query-level telemetry such as query rates, subdomain entropy over time, TXT usage, response sizes, and unique-label ratios.
 ## Current limitations
 
 - Lexical domain features can produce false positives and false negatives.
