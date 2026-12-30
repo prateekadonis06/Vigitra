@@ -107,10 +107,11 @@ The workflow:
 - Keeps registrable-domain groups together across training, calibration, and test splits to reduce sibling-domain leakage. Grouping uses a documented approximate suffix list, not the full Public Suffix List.
 - Uses synthetic/generated examples only in training. Calibration and final test metrics use non-synthetic sources.
 - Trains the existing Random Forest and Isolation Forest models with the versioned 17-feature schema in `features_v2.py`.
-- Calibrates each model's threshold against held-out benign domains and evaluates the combined runtime blocking decision.
+- Calibrates individual Random Forest and Isolation Forest reference thresholds on held-out benign domains, then calibrates **one combined threshold** for the joint model decision. This avoids assuming that two individually calibrated alerts will also meet the false-positive target when combined.
+- Evaluates the combined decision on a separate, real-source, group-held-out test split and records both model-level and runtime-decision metrics.
 - Saves model hashes, feature schema, library version, thresholds, split details, and metrics alongside the candidates.
 
-Review `models/candidates/evaluation_report.json` and `models/candidates/model_metadata_candidate.json`. The combined model is only eligible for promotion when its real-source group-held-out false-positive rate passes the configured gate. To request promotion:
+Review `models/candidates/evaluation_report.json` and `models/candidates/model_metadata_candidate.json`. Promotion is blocked unless the combined real-source test false-positive rate passes the configured gate **and** the independent test split contains at least 500 benign and 500 malicious domains. A smaller dataset can still produce candidate models and a report, but it cannot replace active models. To request promotion:
 
     python retrain_models.py --target-fpr 0.01 --promote
 
