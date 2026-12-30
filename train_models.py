@@ -6,6 +6,10 @@ from sklearn.model_selection import train_test_split
 from sklearn.metrics import classification_report
 from features import extract_features
 
+# Prevent this legacy script from overwriting calibrated model artifacts.
+if os.path.exists(os.path.join('models', 'model_metadata.json')):
+    raise SystemExit('Calibrated models are active; use retrain_models.py instead.')
+
 RANDOM_STATE = 42
 random.seed(RANDOM_STATE)
 np.random.seed(RANDOM_STATE)
