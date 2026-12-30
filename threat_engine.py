@@ -70,6 +70,7 @@ class ThreatEngine:
         self.dga_threshold = 0.55
         self.iso_anomaly_threshold = 0.10
         self.iso_score_scale = 1.0
+        self.combined_threshold = 1.0
         self.calibrated_models = False
         # Existing model files without metadata use the legacy extractor.
         # Newly promoted schema-v2 models switch to the v2 extractor below.
@@ -127,6 +128,7 @@ class ThreatEngine:
         self.dga_threshold = float(metadata["rf_threshold"])
         self.iso_anomaly_threshold = float(metadata["iso_anomaly_threshold"])
         self.iso_score_scale = max(float(metadata["iso_score_scale"]), 1e-6)
+        self.combined_threshold = float(metadata["combined_threshold"])
         self.calibrated_models = True
         print(
             "[ThreatEngine] Loaded calibrated thresholds "
@@ -266,9 +268,19 @@ class ThreatEngine:
                     min(1.0, (anomaly_score - self.iso_anomaly_threshold) / self.iso_score_scale),
                 )
                 tunnel_detected = anomaly_score >= self.iso_anomaly_threshold
+                rf_component = dga_prob / max(self.dga_threshold, 1e-6)
+                iso_component = 1.0 + (
+                    anomaly_score - self.iso_anomaly_threshold
+                ) / self.iso_score_scale
+                combined_model_score = max(rf_component, iso_component)
+                combined_detected = combined_model_score >= self.combined_threshold
             else:
                 tunnel_prob = max(0, min(1, (-tunnel_raw + 0.5)))
                 tunnel_detected = tunnel_prob > 0.6
+                rf_component = dga_prob
+                iso_component = tunnel_prob
+                combined_model_score = max(dga_prob, tunnel_prob)
+                combined_detected = dga_detected or tunnel_detected
 
             dga_detected = dga_prob >= self.dga_threshold
 
@@ -315,7 +327,7 @@ class ThreatEngine:
             # In calibrated mode, the two thresholds define the deployed
             # OR decision. Promote either calibrated model alert into the
             # existing block-score range; holdout FPR evaluates this exact OR.
-            if self.calibrated_models and (dga_detected or tunnel_detected):
+            if self.calibrated_models and combined_detected:
                 score = max(score, 60)
 
             score = min(int(score), 100)
@@ -323,15 +335,20 @@ class ThreatEngine:
             # determine threat type
             if threat_override:
                 threat_type = threat_override
+            elif self.calibrated_models and combined_detected:
+                threat_type = (
+                    "MALICIOUS_DOMAIN"
+                    if rf_component >= iso_component
+                    else "DOMAIN_ANOMALY"
+                )
+            elif not self.calibrated_models and score < 30:
+                threat_type = "CLEAN"
+            elif not self.calibrated_models and dga_detected:
+                threat_type = "DGA"
+            elif not self.calibrated_models and tunnel_detected:
+                threat_type = "TUNNELING"
             elif score < 30:
                 threat_type = "CLEAN"
-            elif dga_detected:
-                # Schema-v2 Random Forest is binary benign-vs-malicious,
-                # not a DGA-family classifier. Keep legacy labels only for
-                # previously trained models without calibration metadata.
-                threat_type = "MALICIOUS_DOMAIN" if self.calibrated_models else "DGA"
-            elif tunnel_detected:
-                threat_type = "DOMAIN_ANOMALY" if self.calibrated_models else "TUNNELING"
             elif min_lev <= 2 or features[11] > 0.5:
                 threat_type = "PHISHING"
             else:
@@ -343,16 +360,19 @@ class ThreatEngine:
                 reasons.append("DNS Shadowing detected")
             if threat_override == "FAST_FLUX":
                 reasons.append("Fast Flux botnet infrastructure detected")
-            if dga_detected:
-                if self.calibrated_models:
+            if self.calibrated_models and combined_detected:
+                reasons.append(
+                    f"Combined calibrated model score {combined_model_score:.3f} "
+                    f"(threshold {self.combined_threshold:.3f})"
+                )
+                if rf_component >= iso_component:
                     reasons.append(
-                        f"Random Forest malicious-domain score {dga_prob:.0%} "
-                        f"(calibrated threshold {self.dga_threshold:.0%})"
+                        f"Random Forest malicious-domain score {dga_prob:.0%}"
                     )
                 else:
-                    reasons.append(f"DGA probability {dga_prob:.0%}")
-            if tunnel_detected and self.calibrated_models:
-                reasons.append("Lexical domain anomaly exceeded the calibrated benign baseline")
+                    reasons.append("Isolation Forest lexical-domain anomaly signal")
+            elif not self.calibrated_models and dga_detected:
+                reasons.append(f"DGA probability {dga_prob:.0%}")
             if features[6] > 0.75:
                 reasons.append(f"High entropy ({features[6] * 4:.1f})")
             if features[11] > 0.5:
@@ -382,6 +402,8 @@ class ThreatEngine:
                 "rf_malicious_score": round(dga_prob, 3),
                 "tunnel_score": round(tunnel_prob, 3),  # normalized anomaly strength, not a probability
                 "domain_anomaly_strength": round(tunnel_prob, 3),
+                "combined_model_score": round(combined_model_score, 3),
+                "combined_model_threshold": round(self.combined_threshold, 3) if self.calibrated_models else None,
                 "reason": " | ".join(reasons),
                 "blocked": score >= 60,
                 "entropy": features[6] * 4,
