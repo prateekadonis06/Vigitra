@@ -258,6 +258,8 @@ class ThreatEngine:
             positive_index = list(self.dga_model.classes_).index(1)
             dga_prob = float(probabilities[positive_index])
             tunnel_raw = float(self.tunnel_model.decision_function(f)[0])
+            # Compute RF alert before either calibrated or legacy decision path.
+            dga_detected = dga_prob >= self.dga_threshold
 
             if self.calibrated_models:
                 # Calibration maps a held-out benign false-positive target to a
@@ -281,8 +283,6 @@ class ThreatEngine:
                 iso_component = tunnel_prob
                 combined_model_score = max(dga_prob, tunnel_prob)
                 combined_detected = dga_detected or tunnel_detected
-
-            dga_detected = dga_prob >= self.dga_threshold
 
             # weighted threat score
             score = (
