@@ -326,9 +326,12 @@ class ThreatEngine:
             elif score < 30:
                 threat_type = "CLEAN"
             elif dga_detected:
-                threat_type = "DGA"
+                # Schema-v2 Random Forest is binary benign-vs-malicious,
+                # not a DGA-family classifier. Keep legacy labels only for
+                # previously trained models without calibration metadata.
+                threat_type = "MALICIOUS_DOMAIN" if self.calibrated_models else "DGA"
             elif tunnel_detected:
-                threat_type = "TUNNELING"
+                threat_type = "DOMAIN_ANOMALY" if self.calibrated_models else "TUNNELING"
             elif min_lev <= 2 or features[11] > 0.5:
                 threat_type = "PHISHING"
             else:
@@ -341,9 +344,15 @@ class ThreatEngine:
             if threat_override == "FAST_FLUX":
                 reasons.append("Fast Flux botnet infrastructure detected")
             if dga_detected:
-                reasons.append(f"DGA probability {dga_prob:.0%} (calibrated threshold {self.dga_threshold:.0%})")
+                if self.calibrated_models:
+                    reasons.append(
+                        f"Random Forest malicious-domain score {dga_prob:.0%} "
+                        f"(calibrated threshold {self.dga_threshold:.0%})"
+                    )
+                else:
+                    reasons.append(f"DGA probability {dga_prob:.0%}")
             if tunnel_detected and self.calibrated_models:
-                reasons.append("Domain anomaly exceeded the calibrated benign baseline")
+                reasons.append("Lexical domain anomaly exceeded the calibrated benign baseline")
             if features[6] > 0.75:
                 reasons.append(f"High entropy ({features[6] * 4:.1f})")
             if features[11] > 0.5:
@@ -369,8 +378,10 @@ class ThreatEngine:
                 "analyzed_domain": domain,
                 "score": score,
                 "threat_type": threat_type,
-                "dga_prob": round(dga_prob, 3),
-                "tunnel_score": round(tunnel_prob, 3),
+                "dga_prob": round(dga_prob, 3),  # legacy API field name
+                "rf_malicious_score": round(dga_prob, 3),
+                "tunnel_score": round(tunnel_prob, 3),  # normalized anomaly strength, not a probability
+                "domain_anomaly_strength": round(tunnel_prob, 3),
                 "reason": " | ".join(reasons),
                 "blocked": score >= 60,
                 "entropy": features[6] * 4,
