@@ -514,7 +514,9 @@ def generate_advanced_tunneling_domains(conn, count=1000):
 # ============================================================
 
 def retrain_models():
-    """Load all data, extract 17 features, and retrain both models."""
+    """Legacy retraining path; use retrain_models.py for calibrated models."""
+    if os.path.exists(os.path.join("models", "model_metadata.json")):
+        raise RuntimeError("Calibrated models are active; use retrain_models.py instead.")
     from features import extract_features
     FEATURE_NAMES = [
         "length", "num_subdomains", "vowel_ratio", "consonant_ratio", "digit_ratio",
