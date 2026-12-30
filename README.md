@@ -17,7 +17,7 @@ The project is a collaboration between **Prateek Sharma (AI & Data Science)** an
 ## Implemented components
 
 - **Feature engineering:** 17 domain-level lexical features, including Shannon entropy, character composition, n-gram patterns, suspicious keywords, TLD risk, and brand similarity.
-- **Random Forest:** DGA-oriented classification using labelled domain-feature vectors.
+- **Random Forest:** Binary benign-vs-malicious domain classification using the labels in `training_domains`; it is not a multiclass DGA-family classifier unless the training labels are DGA-specific.
 - **Isolation Forest:** Anomaly scoring of domain lexical feature vectors; it does not inspect DNS packet payloads or query time series.
 - **Heuristic scoring:** Combines model outputs with entropy, lookalike, keyword, and TLD signals.
 - **Threat intelligence:** Local SQLite blocklist refreshed from public feeds such as OpenPhish, URLhaus, and StevenBlack.
