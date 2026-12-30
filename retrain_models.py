@@ -311,13 +311,34 @@ def binary_metrics(y_true: np.ndarray, pred: np.ndarray) -> dict:
     }
 
 
+def combined_model_score(
+    rf_scores: np.ndarray,
+    iso_anomaly_scores: np.ndarray,
+    rf_threshold: float,
+    iso_threshold: float,
+    iso_scale: float,
+) -> np.ndarray:
+    """Fuse model evidence relative to their individually calibrated thresholds."""
+    rf_component = np.asarray(rf_scores, dtype=float) / max(float(rf_threshold), 1e-6)
+    iso_component = 1.0 + (
+        np.asarray(iso_anomaly_scores, dtype=float) - float(iso_threshold)
+    ) / max(float(iso_scale), 1e-6)
+    return np.maximum(rf_component, iso_component)
+
+
 def runtime_block_scores(
     domains: list[str], x: np.ndarray, rf_scores: np.ndarray, iso_scores: np.ndarray,
     rf_threshold: float, iso_threshold: float, iso_scale: float,
+    combined_threshold: float,
 ) -> np.ndarray:
-    """Mirror ThreatEngine's calibrated lexical score and >=60 block decision."""
+    """Mirror ThreatEngine's jointly calibrated lexical block decision."""
     results = []
-    for domain, row, rf_score, iso_score in zip(domains, x, rf_scores, iso_scores):
+    joint_scores = combined_model_score(
+        rf_scores, iso_scores, rf_threshold, iso_threshold, iso_scale
+    )
+    for domain, row, rf_score, iso_score, joint_score in zip(
+        domains, x, rf_scores, iso_scores, joint_scores
+    ):
         rf_alert = float(rf_score) >= rf_threshold
         iso_alert = float(iso_score) >= iso_threshold
         iso_strength = float(np.clip(
@@ -341,7 +362,7 @@ def runtime_block_scores(
         min_distance = min((levenshtein(first_label, brand) for brand in BRANDS), default=99)
         if 0 < min_distance <= 2:
             score += 15
-        if rf_alert or iso_alert:
+        if float(joint_score) >= combined_threshold:
             score = max(score, 60)
         results.append(min(int(score), 100))
     return np.asarray(results, dtype=np.int16)
@@ -422,13 +443,22 @@ def retrain(db_path: Path, target_fpr: float = 0.01, promote: bool = False) -> d
     iso_cal_metrics = score_metrics(y_cal, iso_cal, iso_threshold)
     iso_test_metrics = score_metrics(y_test, iso_test, iso_threshold)
 
+    joint_cal_scores = combined_model_score(
+        rf_cal, iso_cal, rf_threshold, iso_threshold, iso_scale
+    )
+    combined_threshold = choose_threshold_at_fpr(y_cal, joint_cal_scores, target_fpr)
+    joint_test_scores = combined_model_score(
+        rf_test, iso_test, rf_threshold, iso_threshold, iso_scale
+    )
+    joint_model_test_metrics = score_metrics(y_test, joint_test_scores, combined_threshold)
+
     combined_cal = runtime_block_scores(
         calibration["domain"].tolist(), x_cal, rf_cal, iso_cal,
-        rf_threshold, iso_threshold, iso_scale,
+        rf_threshold, iso_threshold, iso_scale, combined_threshold,
     )
     combined_test = runtime_block_scores(
         test["domain"].tolist(), x_test, rf_test, iso_test,
-        rf_threshold, iso_threshold, iso_scale,
+        rf_threshold, iso_threshold, iso_scale, combined_threshold,
     )
     combined_cal_metrics = binary_metrics(y_cal, combined_cal >= 60)
     combined_test_metrics = binary_metrics(y_test, combined_test >= 60)
@@ -466,6 +496,7 @@ def retrain(db_path: Path, target_fpr: float = 0.01, promote: bool = False) -> d
         "rf_threshold": float(rf_threshold),
         "iso_anomaly_threshold": float(iso_threshold),
         "iso_score_scale": float(iso_scale),
+        "combined_threshold": float(combined_threshold),
         "target_false_positive_rate": float(target_fpr),
         "scikit_learn_version": sklearn.__version__,
         "rf_model_sha256": sha256_file(rf_candidate),
@@ -476,12 +507,14 @@ def retrain(db_path: Path, target_fpr: float = 0.01, promote: bool = False) -> d
         "calibration_metrics_not_independent": {
             "random_forest": rf_cal_metrics,
             "isolation_forest": iso_cal_metrics,
-            "combined_or_decision": combined_cal_metrics,
+            "combined_joint_score": score_metrics(y_cal, joint_cal_scores, combined_threshold),
+            "combined_runtime_decision": combined_cal_metrics,
         },
         "test_metrics_real_sources_only": {
             "random_forest": rf_test_metrics,
             "isolation_forest": iso_test_metrics,
-            "combined_or_decision": combined_test_metrics,
+            "combined_joint_score": joint_model_test_metrics,
+            "combined_runtime_decision": combined_test_metrics,
         },
         "grouping_method": (
             "Approximate eTLD+1 grouping with documented compound suffixes; "
@@ -502,10 +535,13 @@ def retrain(db_path: Path, target_fpr: float = 0.01, promote: bool = False) -> d
         "split": split_stats,
         "random_forest_calibration_not_independent": rf_cal_metrics,
         "isolation_forest_calibration_not_independent": iso_cal_metrics,
-        "combined_calibration_not_independent": combined_cal_metrics,
+        "combined_joint_score_calibration_not_independent": score_metrics(y_cal, joint_cal_scores, combined_threshold),
+        "combined_runtime_calibration_not_independent": combined_cal_metrics,
         "random_forest_test_real_sources_only": rf_test_metrics,
         "isolation_forest_test_real_sources_only": iso_test_metrics,
-        "combined_or_decision_test_real_sources_only": combined_test_metrics,
+        "combined_joint_score_test_real_sources_only": joint_model_test_metrics,
+        "combined_runtime_decision_test_real_sources_only": combined_test_metrics,
+        "combined_threshold": float(combined_threshold),
         "rf_feature_importance": sorted(
             [
                 {"feature": name, "importance": float(value)}
