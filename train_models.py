@@ -6,6 +6,14 @@ from sklearn.model_selection import train_test_split
 from sklearn.metrics import classification_report
 from features import extract_features
 
+# Prevent this legacy script from overwriting calibrated model artifacts.
+if os.path.exists(os.path.join('models', 'model_metadata.json')):
+    raise SystemExit('Calibrated models are active; use retrain_models.py instead.')
+
+RANDOM_STATE = 42
+random.seed(RANDOM_STATE)
+np.random.seed(RANDOM_STATE)
+
 def fetch(url, timeout=30):
     try:
         r = requests.get(url, timeout=timeout)
@@ -224,15 +232,18 @@ rf = RandomForestClassifier(
     random_state=42
 )
 rf.fit(X_train, y_train)
-print("\nDGA Model Report:")
-print(classification_report(y_test, rf.predict(X_test)))
+print("\nDGA Model Report (random held-out split of assembled data):")
+print(classification_report(y_test, rf.predict(X_test), zero_division=0))
 joblib.dump(rf, 'models/dga_rf_model.pkl')
 print("Saved: models/dga_rf_model.pkl")
 
 # ── TRAIN TUNNELING MODEL ──────────────────────────────────
 
 print("\n[13] Training Isolation Forest...")
-clean_X = X[y == 0]
+clean_X = X_train[y_train == 0]
+if len(clean_X) == 0:
+    raise ValueError("No benign samples are available in the training split for Isolation Forest.")
+print(f"    Fitting Isolation Forest on {len(clean_X)} benign training samples.")
 iso = IsolationForest(
     n_estimators=200,
     contamination=0.01,
